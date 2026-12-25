@@ -15,6 +15,10 @@ class TelemetryTest {
     @Autowired TelemetryService service;
     @Autowired FleetQueries query;
     @Autowired JdbcTemplate db;
+    @Autowired Outbox outbox;
+    @Autowired Nearby nearby;
+    @Autowired tools.jackson.databind.ObjectMapper mapper;
+    @Autowired io.micrometer.core.instrument.MeterRegistry registry;
 
     @BeforeEach void setup() {
         String target = System.getenv("TEST_DATABASE_URL");
@@ -25,6 +29,7 @@ class TelemetryTest {
             db.update("delete from "+table);
         }
         service.register(new Registration("V1","Blue"));
+        db.update("update publisher_lease set expires_ms=0,owner_id=''");
         service.addSite(new Site("SZ","Dispatch",22.5,114.0,100,20,20,10,3,20,25,40));
     }
 
@@ -89,5 +94,67 @@ class TelemetryTest {
             assertThat(duplicates).isEqualTo(117);
             assertThat(query.events(0,10)).hasSize(1);
         } finally { pool.shutdownNow(); }
+    }
+
+    @Test void expiredPublisherCannotAcknowledgeAnotherLease() {
+        send(point(0,114),point(1,114),point(2,114));
+        var first=outbox.claim();
+        assertThat(outbox.claim()).isNull();
+        db.update("update publisher_lease set expires_ms=0");
+        var next=outbox.claim();
+        assertThat(next.events()).isEqualTo(first.events());
+        assertThat(outbox.acknowledge(first)).isFalse();
+        assertThat(outbox.acknowledge(next)).isTrue();
+        assertThat(outbox.claim()).isNull();
+    }
+
+    @Test void sqlDistanceIsIndependentOfRedis() {
+        send(point(0,114));
+        assertThat(nearby.find(22.5,114.001,500,5,true).matches()).hasSize(1);
+        assertThat(nearby.find(22.5,114.001,50,5,true).matches()).isEmpty();
+    }
+
+    @Test @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="TEST_REDIS",matches=".+")
+    void redisProjectionRejectsOldPositionsAndFallsBackWhenUnavailable() {
+        send(point(0,114.01),point(1,114));
+        var namespace="tests-"+UUID.randomUUID();
+        var geo=new Nearby(System.getenv("TEST_REDIS"),namespace,db,query,registry);
+        try {
+            geo.rebuild();
+            var hits=geo.find(22.5,114,100,5,false);
+            assertThat(hits.source()).isEqualTo("redis");
+            assertThat(hits.matches()).hasSize(1);
+            geo.position(new PositionChanged(new Vehicle("V1","Blue",1,1,20.0,100.0,4.0)));
+            geo.rebuild();
+            assertThat(geo.find(22.5,114,100,5,false).source()).isEqualTo("redis");
+        } finally { geo.shutdown(); }
+        assertThat(geo.find(22.5,114,100,5,false).source()).isEqualTo("sql");
+    }
+
+    @Test @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="TEST_KAFKA",matches=".+")
+    void brokerReceivesVehicleKeyAndPersistentEventId() {
+        var topic="wayline-test-"+UUID.randomUUID();
+        var brokers=System.getenv("TEST_KAFKA");
+        var publisher=new EventPublisher(outbox,mapper,registry,brokers,topic);
+        var receipt=send(point(0,114),point(1,114),point(2,114));
+        try {
+            publisher.dispatch();
+            assertThat(db.queryForObject("select count(*) from fleet_event where published=true",Integer.class)).isEqualTo(1);
+        } finally { publisher.stop(); }
+        var settings=new Properties();
+        settings.put("bootstrap.servers",brokers);
+        settings.put("enable.auto.commit","false");
+        settings.put("auto.offset.reset","earliest");
+        var decoder = new org.apache.kafka.common.serialization.StringDeserializer();
+        try (var consumer = new org.apache.kafka.clients.consumer.KafkaConsumer<>(settings,decoder,decoder)) {
+            var partitions=consumer.partitionsFor(topic,java.time.Duration.ofSeconds(10)).stream()
+                    .map(p -> new org.apache.kafka.common.TopicPartition(topic,p.partition())).toList();
+            consumer.assign(partitions);
+            var rows=consumer.poll(java.time.Duration.ofSeconds(10));
+            assertThat(rows.count()).isEqualTo(1);
+            var row=rows.iterator().next();
+            assertThat(row.key()).isEqualTo("V1");
+            assertThat(mapper.readValue(row.value(),Event.class)).isEqualTo(receipt.events().get(0));
+        }
     }
 }
