@@ -56,6 +56,10 @@ public class FleetApi {
         return after == null ? query.latest(limit) : query.events(after,limit);
     }
 
+}
+
+@RestControllerAdvice
+class FleetErrors {
     @ExceptionHandler({Conflict.class,DuplicateKeyException.class})
     @ResponseStatus(HttpStatus.CONFLICT)
     Map<String,String> conflict() { return Map.of("error","conflicting_id"); }

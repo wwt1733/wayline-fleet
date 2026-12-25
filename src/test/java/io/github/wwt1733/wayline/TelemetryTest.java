@@ -17,6 +17,7 @@ class TelemetryTest {
     @Autowired JdbcTemplate db;
     @Autowired Outbox outbox;
     @Autowired Nearby nearby;
+    @Autowired Routes routes;
     @Autowired tools.jackson.databind.ObjectMapper mapper;
     @Autowired io.micrometer.core.instrument.MeterRegistry registry;
 
@@ -25,7 +26,7 @@ class TelemetryTest {
         if (target != null && !target.split("\\?")[0].endsWith("/wayline_test")) {
             throw new IllegalStateException("Use a dedicated wayline_test database");
         }
-        for (String table : List.of("fleet_event","telemetry","visit_state","vehicle","stop_site")) {
+        for (String table : List.of("fleet_event","telemetry","visit_state","vehicle_route","vehicle","stop_site")) {
             db.update("delete from "+table);
         }
         service.register(new Registration("V1","Blue"));
@@ -112,6 +113,15 @@ class TelemetryTest {
         send(point(0,114));
         assertThat(nearby.find(22.5,114.001,500,5,true).matches()).hasSize(1);
         assertThat(nearby.find(22.5,114.001,50,5,true).matches()).isEmpty();
+    }
+
+    @Test void versionedRouteRaisesAndClearsOneDeviation() {
+        var plan=new Corridor.Plan(0L,80,List.of(new Corridor.Point(22.49,114.03),new Corridor.Point(22.51,114.03)));
+        assertThat(routes.replace("V1",plan).revision()).isOne();
+        assertThatThrownBy(()->routes.replace("V1",plan)).isInstanceOf(Conflict.class);
+        assertThat(send(point(0,114.04),point(1,114.04)).events()).isEmpty();
+        send(point(2,114.04),point(3,114.04),point(4,114.03),point(5,114.03),point(6,114.03));
+        assertThat(query.events(0,10)).extracting(Event::kind).containsExactly("OFF_ROUTE","BACK_ON_ROUTE");
     }
 
     @Test @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="TEST_REDIS",matches=".+")

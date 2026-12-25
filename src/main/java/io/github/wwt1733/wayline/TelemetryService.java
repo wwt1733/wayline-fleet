@@ -19,9 +19,11 @@ public class TelemetryService {
     private final ApplicationEventPublisher publisher;
     private final long skew;
     private final NamedParameterJdbcTemplate named;
+    private final Routes routes;
 
     public TelemetryService(JdbcTemplate db, FleetQueries read, Clock clock, ApplicationEventPublisher publisher,
-                            @Value("${wayline.max-skew-ms}") long skew) {
+                            @Value("${wayline.max-skew-ms}") long skew, Routes routes) {
+        this.routes = routes;
         this.db = db;
         this.read = read;
         this.clock = clock;
@@ -121,6 +123,7 @@ public class TelemetryService {
         var before = loadStates(id);
         var states = new HashMap<>(before);
         var sites = read.sites();
+        var route = routes.get(id).orElse(null);
         var pending = new ArrayList<Event>();
         var writes = new ArrayList<Object[]>();
         long watermark = vehicle.watermarkMs();
@@ -153,6 +156,7 @@ public class TelemetryService {
                     var state = states.getOrDefault(site.id(),new VisitState(Fence.State.outside(),0,false));
                     states.put(site.id(),evaluate(id,site,state,fix,pending));
                 }
+                if (route != null) route = routes.observe(id,route,fix,pending);
             }
             writes.add(new Object[]{id,fix.messageId(),fix.timeMs(),now,fix.lat(),fix.lon(),fix.accuracyM(),disposition});
         }
@@ -161,6 +165,7 @@ public class TelemetryService {
                 values(?,?,?,?,?,?,?,?)
                 """,writes);
         if (watermark != vehicle.watermarkMs()) {
+            if (route != null) routes.save(id,route);
             for (var e : states.entrySet()) persist(id,e.getKey(),e.getValue(),before.containsKey(e.getKey()));
             if (last != null) {
                 db.update("""
