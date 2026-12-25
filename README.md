@@ -15,3 +15,11 @@
 用 `POST /api/vehicles` 登记车辆，用 `POST /api/sites` 定义站点，然后通过 `POST /api/fixes` 按车辆上传最多 500 个点。见 [字段约束](src/main/java/io/github/wwt1733/wayline/Protocol.java)。时间一律为 Unix 毫秒。按请求顺序接收，迟到点只进轨迹，低精度点不更新位置。同一车辆下相同消息号重发会去重，内容冲突返回 409 并回滚整批。使用 `GET /api/events?after=0` 从上次游标继续读取。
 
 集成测试默认使用内存库。外部测试仅限专用空库 `wayline_test`，配置 `TEST_DATABASE_URL`、`TEST_DB_USER`、`TEST_DB_PASSWORD` 后运行 `mvn test`，测试会清空该库的业务表。
+
+## 长连接
+
+配置 `TCP_PORT` 和独立的 `FEED_KEY` 可开启 Netty 接入。每行是一帧 JSON，字段为 key 和 batch，后者结构同 HTTP 接口。帧上限 128 KiB，同一连接按顺序回执，数据库操作使用有界线程池。设备网关应保留未确认的消息，收到 busy 或断连后退避并原号重发。只在可信网络中运行，跨网络需 TLS 网关。设备密钥只有写入权限。
+
+在 `/stream` 建立 WebSocket，8 秒内发送含 key 与 after 的 JSON，after 填最后已处理的事件编号。服务按游标发送数组。断线后从应用保存的游标续读，按事件编号去重。
+
+运行 `mvn package`，安装 Python 3.12 和 `websockets>=15` 后运行 `python checks/stream.py`。该测试用临时文件库启动两个先后运行的 JVM，在连续定位中途停止第一个进程，检查恢复后的点数、进站事件和 WebSocket 补发。H2 文件库启用同步写入以缩短意外退出时的丢失窗口。
