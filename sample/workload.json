@@ -1,0 +1,12 @@
+{
+  "scenario": "single JVM and PostgreSQL, loopback HTTP, 1 site, 3 warmup batches excluded",
+  "workers": 12,
+  "batches": 200,
+  "pointsPerBatch": 120,
+  "unique": 20000,
+  "duplicates": 4000,
+  "events": 400,
+  "wallSeconds": 1.546,
+  "batchP95ms": 166.7,
+  "acceptedPerSecond": 12937
+}

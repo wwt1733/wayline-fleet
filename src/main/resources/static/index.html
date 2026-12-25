@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wayline · 车队调度台</title><link rel="stylesheet" href="assets/site.css"><script defer src="assets/fleet.js"></script></head>
+<body>
+<header><div class="wrap"><div class="brand"><svg viewBox="0 0 36 36" class="mark" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#79dfc0"/><path d="M9 25V14a5 5 0 0 1 10 0v8a4 4 0 0 0 8 0V10" stroke="#102739" fill="none" stroke-width="3" stroke-linecap="round"/><circle cx="9" cy="26" r="3.5" fill="#102739"/></svg><b>Wayline</b></div><span class="subtitle">车队调度台</span><span id="live" class="push small">连接中</span><button id="login">访问密钥</button></div></header>
+<main class="wrap">
+<section class="mast"><div><div class="kicker">Fleet operations</div><h1>车辆与站点</h1><p class="muted" id="stamp">读取定位与到离站事件</p></div><div class="actions"><button id="refresh">刷新</button><button class="primary" id="demo">写入示例车队</button></div></section>
+<p id="error" role="alert" class="error" hidden></p>
+<section id="stats" class="cards"></section>
+<div class="split">
+<section class="panel"><div class="ph between"><h2>车辆列表</h2><span class="pill idle" id="scope">按编号</span></div>
+<div class="find"><input type="search" id="search" placeholder="搜索车号或名称" aria-label="搜索车辆"></div>
+<div id="cars"></div></section>
+<div class="stack">
+<section class="panel"><div class="ph between"><div class="row"><h2 id="carTitle">轨迹回放</h2><span id="status" class="pill idle">待选择</span></div>
+<div class="row small muted"><i class="line dashed"></i>规划路线<i class="line"></i>实际轨迹</div></div>
+<div id="plot" class="plot"></div>
+<div class="scrub row"><button id="play">回放</button><input type="range" id="slider" min="0" max="0" value="0" aria-label="轨迹时间"><span class="mono" id="at">—</span></div>
+<div class="between foot small"><span id="coords" class="muted mono"></span><span class="muted">局部坐标投影　／　北向上</span></div></section>
+<section class="panel"><div class="ph between"><h2>事件流水</h2><select id="eventFilter" aria-label="事件范围"><option value="all">整个车队</option><option value="selected">当前车辆</option><option value="alert">仅异常</option></select></div>
+<div class="scroll"><table><thead><tr><th>确认时间</th><th>车辆</th><th>事件</th><th>站点或路线</th><th>持续时间</th><th>事件号</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</div></div>
+<footer>最近 500 个定位样本和 100 条事件。图中的虚线是规划路线，误差过大或迟到的点不参与画线。示例使用合成车辆与坐标。</footer>
+</main><dialog id="auth"><form id="access"><h2>连接服务</h2><label>访问密钥<input type="password" id="secret" autocomplete="off" placeholder="本机免密模式可留空"></label><p class="muted small">密钥仅保存在当前页面内存，刷新页面后清除。</p><div class="actions"><button type="button" id="cancel">取消</button><button type="submit" class="primary push">连接</button></div></form></dialog></body></html>
