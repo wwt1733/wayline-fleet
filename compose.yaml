@@ -1,0 +1,64 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      kafka: {condition: service_started}
+    environment:
+      PORT: 8111
+      BIND_ADDRESS: 0.0.0.0
+      API_KEY: ${API_KEY:?generate an operator key}
+      FEED_KEY: ${FEED_KEY:?generate an ingest key}
+      TCP_PORT: 9111
+      DATABASE_URL: jdbc:postgresql://postgres:5432/wayline
+      DB_USER: wayline
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_URL: redis://redis:6379
+      KAFKA_BOOTSTRAP: kafka:9092
+    ports: ["127.0.0.1:8111:8111", "127.0.0.1:9111:9111"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    stop_grace_period: 40s
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wayline
+      POSTGRES_USER: wayline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python checks/setup_env.py}
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wayline -d wayline"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  redis:
+    image: redis:7.0-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 12
+  kafka:
+    image: apache/kafka:3.7.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx384m"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    volumes: ["broker:/tmp/kraft-combined-logs"]
+volumes:
+  database:
+  broker:
